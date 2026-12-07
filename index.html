@@ -51,7 +51,7 @@ const CORE = (() => {
   let W = 1920; const H = 1080;   // W follows the screen's aspect ratio (setW), H is fixed
   const CH_FULL = 660, CH_VIS = 0.488;                 // characters drawn at this full height, cropped at the torso like the original
   const CH_W = 346, TRAY_Y = H - CH_FULL * CH_VIS + 8, TRAY_HALF = 170, BODY = 300;
-  const GAME_T = 45, RUSH_T = 10, GUARANTEE_T = GAME_T - 8;   // the prize is always unlocked by GUARANTEE_T (clock shows 0:08), well before the 0:05 mark
+  const GAME_T = 45, RUSH_T = 10, GUARANTEE_T = GAME_T - 7;   // if the prize isn't unlocked yet at GUARANTEE_T (clock 0:07), a fast W bonus drops onto the player and unlocks it
   const CFG = { S: 2400, P: 1.6, A: 1.05, B: 0.45, R: 0.85, V0: 480, V1: 220, MC: 4, MN: 4, MS: 0.25 };   // spawn interval A..A-B (s), rush factor R, fall speed V0..V0+V1, combo steps cap (×1 + 0.5 per 3 catches)
   const P_MAXV = 1450, P_ACC = 10500, R_MAXV = 840, R_ACC = 5000;
   const TYPES = [
@@ -133,8 +133,8 @@ const CORE = (() => {
 
   /* the prize meter moves only on catches, along an accelerating curve: each catch lifts it to (t / FILL_T)^2,
      so the first catches barely move it and later ones jump a lot. Anyone catching regularly fills it around
-     FILL_T (clock 0:12); the safety net in step() still fills it at GUARANTEE_T if they stop catching. */
-  const FILL_T = GUARANTEE_T - 4, PROG_EXP = 2, PROG_MIN = 0.004;
+     FILL_T (clock 0:12); anyone still short at GUARANTEE_T gets the 'save' bonus drop (see step). */
+  const FILL_T = GAME_T - 12, PROG_EXP = 2, PROG_MIN = 0.004;
   function addProg(g, pts) {
     if (g.gifts) return;
     g.prog = Math.min(1, Math.max(g.prog + PROG_MIN, Math.pow(Math.min(1, g.t / FILL_T), PROG_EXP)));
@@ -213,16 +213,17 @@ const CORE = (() => {
     for (let i = g.items.length - 1; i >= 0; i--) {
       const it = g.items[i], T = TYPES[it.k];
       const yPrev = it.y; it.y += it.vy * dt; it.vy += 60 * dt; it.x += it.vx * dt; it.rot += it.spin * dt;
-      if (it.x < 70 || it.x > W - 70) it.vx = -it.vx;
+      if (it.save) it.x = wrap(it.x + wd(it.x, P.x) * Math.min(1, 7 * dt));   // quietly follows the player so it always lands on their tray
+      else if (it.x < 70 || it.x > W - 70) it.vx = -it.vx;
       const line = TRAY_Y - T.size * 0.3;
       if (yPrev < line && it.y >= line) {
         const reach = TRAY_HALF + T.size * 0.35;                     // generous hitbox
         const dp = Math.abs(wd(P.x, it.x));
         let rb = null, rd = 1e9; for (const R of RS) { const d = Math.abs(wd(R.x, it.x)); if (d < rd) { rd = d; rb = R; } }
-        if (dp < reach && (dp <= rd + 40 || rd >= reach)) {
+        if (it.save || (dp < reach && (dp <= rd + 40 || rd >= reach))) {
           g.streak++; g.lastCatch = g.t; g.mult = 1 + Math.min(CFG.MC, Math.floor(g.streak / CFG.MN)) * CFG.MS;
           const pts = Math.round(T.pts * g.mult);
-          g.score += pts; g.caught++; P.catchT = g.t; addProg(g, pts);
+          g.score += pts; g.caught++; P.catchT = g.t; addProg(g, pts); if (it.save && !g.gifts) g.prog = 1;
           g.events.push({ e: 'catch', x: it.x, y: line, k: it.k, pts, mult: g.mult });
           g.items.splice(i, 1); continue;
         }
@@ -235,8 +236,12 @@ const CORE = (() => {
       }
       if (it.y > H + 100) g.items.splice(i, 1);
     }
-    // prize meter moves only on catches (see addProg). Safety net: if someone stops catching entirely, it fills at GUARANTEE_T.
-    if (!g.gifts && g.t >= GUARANTEE_T) g.prog = 1;
+    // guaranteed win, done subtly: still short at GUARANTEE_T (clock 0:07)? drop one fast W bonus straight onto the player
+    if (!g.gifts && !g.saveDrop && g.t >= GUARANTEE_T) {
+      g.saveDrop = true; const T = TYPES[3];
+      g.items.push({ id: g.id++, k: 3, x: P.x, y: -90, vy: (CFG.V0 + CFG.V1) * T.spd * 1.3, vx: 0, rot: 0, spin: 1.2, born: g.t, save: true });
+    }
+    if (!g.gifts && g.t >= GAME_T - 2) g.prog = 1;   // last-resort net (should never be needed)
     if (!g.gifts && g.prog >= 0.999) { g.prog = 1; g.gifts = 1; g.unlockT = g.t; g.events.push({ e: 'gift', n: 0 }); }
     if (g.t >= GAME_T) { g.t = GAME_T; g.over = true; g.prize = drawPrize(); g.events.push({ e: 'end' }); }
   }
