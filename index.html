@@ -907,8 +907,9 @@ const ENDART = (() => {
     }
     ctx.fillStyle = hlGrad; rr(x0, y0, w, y1 - y0, r); ctx.fill();
   }
+  const LID_POP = bezier(0.3, 0.25, 0.2, 1);   // quick but smooth start for the lid pop
   const ROW_EASE = bezier(0, 0, 0, 1), BTN_EASE2 = bezier(1, 0, 1, 1);   // velocity pop: cubic-bezier(0, 0, 0, 1)
-  const ET = { lidPop: 1.55, qrIn: 1.6, qrDone: 2.35, lidBack: 2.4, btn: 2.7 };   // QR comes out as the lid pops; the lid waits until the QR has settled   // lid pops and snaps straight back, so it never crosses the rising QR   // timeline (s)
+  const ET = { lidPop: 1.55, qrIn: 1.66, qrDone: 2.4, lidBack: 2.45, btn: 2.75 };   // QR comes out as the lid pops; the lid waits until the QR has settled   // lid pops and snaps straight back, so it never crosses the rising QR   // timeline (s)
   let endPopped = false;
   // SVG text: alphabetic baseline, Omnes Medium (500) / SemiBold (600)
   // the design sets its digits with Omnes' small-caps figures (smcp); OmnesSC is Medium with 0-9 mapped to them
@@ -1048,7 +1049,10 @@ const ENDART = (() => {
     ctx.drawImage(IMG.end_char, 538.453, 975.58 - hop, 555.575, 1042.749);
     // gift (SVG paths): shakes, lid pops off, QR rises out, lid drops back on
     const shake = a > 0.9 && a < ET.lidPop ? Math.sin(a * 55) * 0.07 * ((a - 0.9) / (ET.lidPop - 0.9)) : 0;
-    const lidOut = clamp((a - ET.lidPop) / 0.26, 0, 1), lidBack = clamp((a - ET.lidBack) / 0.6, 0, 1), lidOff = ease.outCubic(lidOut) * (1 - ease.outBack(lidBack, 1.4));
+    // lid: one smooth curve (quadratic bezier: out to the side, then up), eased out on the pop and eased in-out on the way back
+    const inOut = u => u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+    const lidOut = clamp((a - ET.lidPop) / 0.42, 0, 1), lidBack = clamp((a - ET.lidBack) / 0.75, 0, 1);   // (lidOut/lidBack also drive the light rays)
+    const lidOff = a < ET.lidBack ? LID_POP(lidOut) : 1 - inOut(lidBack);
     const [px, py] = ENDART.GIFT_PIVOT;
     if (a >= ET.lidPop && !endPopped) { endPopped = true; SFX.gift(); burst((cx + ox0()) * DS, (py - 40) * DS, 36, [CYAN, LCYAN, NAVY, PCYAN], [300, 900], 1100, [12, 24], [0.6, 1.1]); }
     const qu = clamp((a - ET.qrIn) / (ET.qrDone - ET.qrIn), 0, 1);
@@ -1064,7 +1068,7 @@ const ENDART = (() => {
     ctx.save(); ctx.translate(0, -hop); ctx.translate(cx, 880); ctx.rotate(shake); ctx.translate(-cx, -880);
     for (const [layer, col, path] of ENDART.GIFT) {
       ctx.save();
-      if (layer === 'lid' && lidOff) { const lo = lidOff, sx = lo >= 0 ? Math.pow(lo, 0.35) : lo; ctx.translate(px + 280 * sx, py - 160 * lo * lo * Math.abs(lo)); ctx.rotate(0.75 * lo); ctx.translate(-px, -py); }
+      if (layer === 'lid' && lidOff) { const s = lidOff; ctx.translate(px + 280 * (2 * s - s * s), py - 160 * s * s); ctx.rotate(0.75 * s); ctx.translate(-px, -py); }
       ctx.fillStyle = col; ctx.fill(path); ctx.restore();
     }
     ctx.restore();
