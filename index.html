@@ -52,7 +52,7 @@ const CORE = (() => {
   const CH_FULL = 660, CH_VIS = 0.488;                 // characters drawn at this full height, cropped at the torso like the original
   const CH_W = 346, TRAY_Y = H - CH_FULL * CH_VIS + 8, TRAY_HALF = 170, BODY = 300;
   const GAME_T = 30, RUSH_T = 8, GUARANTEE_T = GAME_T - 7;   // if gift 1 isn't unlocked yet at GUARANTEE_T (clock 0:07), a fast W bonus drops onto the player and unlocks it
-  const CFG = { S2: 1100, S: 2400, P: 1.6, A: 1.05, B: 0.45, R: 0.85, V0: 480, V1: 220, MC: 4, MN: 4, MS: 0.25 };   // spawn interval A..A-B (s), rush factor R, fall speed V0..V0+V1, combo steps cap (×1 + 0.5 per 3 catches)
+  const CFG = { F2: 0.62, V2: 1.25, S2: 1400, S: 2400, P: 1.6, A: 1.05, B: 0.45, R: 0.85, V0: 480, V1: 220, MC: 4, MN: 4, MS: 0.25 };   // spawn interval A..A-B (s), rush factor R, fall speed V0..V0+V1, combo steps cap (×1 + 0.5 per 3 catches)
   const P_MAXV = 1450, P_ACC = 10500, R_MAXV = 840, R_ACC = 5000;
   const TYPES = [
     { key: 'coin',  img: 'it_coin',  pts: 20, w: 0.30, size: 138, spd: 1.0 },
@@ -90,7 +90,7 @@ const CORE = (() => {
     let u = r(), k = 0; while (k < TYPES.length - 1 && u > TYPES[k].w) { u -= TYPES[k].w; k++; }
     const T = TYPES[k], last = g.items[g.items.length - 1];
     let x; do { x = 110 + r() * (W - 220); } while (last && Math.abs(x - last.x) < 200 && r() < 0.8);
-    const vy = (CFG.V0 + CFG.V1 * d) * T.spd * (0.9 + r() * 0.2) * (rush(g) ? 1.08 : 1);
+    const vy = (CFG.V0 + CFG.V1 * d) * T.spd * (0.9 + r() * 0.2) * (rush(g) ? 1.08 : 1) * (g.gifts >= 1 ? CFG.V2 : 1);   // after gift 1: falls faster
     g.items.push({ id: g.id++, k, x, y: -90, vy, vx: (r() - 0.5) * 40, rot: (r() - 0.5) * 1.4, spin: (r() - 0.5) * 2.2, born: g.t });
   }
   const tReach = it => Math.max(0, (TRAY_Y - 40 - it.y) / it.vy);
@@ -216,7 +216,7 @@ const CORE = (() => {
     g.nextSpawn -= dt;
     if (g.nextSpawn <= 0 && g.t < GAME_T - 0.6) {
       spawn(g); const d = diff(g);
-      g.nextSpawn = (CFG.A - CFG.B * d) * (rush(g) ? CFG.R : 1) * (0.8 + g.r() * 0.4);
+      g.nextSpawn = (CFG.A - CFG.B * d) * (rush(g) ? CFG.R : 1) * (g.gifts >= 1 ? CFG.F2 : 1) * (0.8 + g.r() * 0.4);   // after gift 1: more items
     }
     if (g.t - g.lastCatch > 2.2) g.streak = 0;
     g.mult = 1 + Math.min(CFG.MC, Math.floor(g.streak / CFG.MN)) * CFG.MS;
