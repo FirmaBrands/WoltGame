@@ -264,9 +264,11 @@ if (typeof module !== 'undefined') module.exports = CORE;
 /* ===== MAILING-LIST SIGN-UP (HTML form over the canvas) =====
    Every sign-up is always saved on this device (localStorage, key "wb_signups").
    Staff: Ctrl+Shift+E downloads them as a CSV (opens in Excel / Google Sheets).
-   Optional: paste a Google Apps Script web-app URL below to also send each sign-up to a Google Sheet live. */
+   Google Sheet: paste the Apps Script web-app URL (see wolt_signups_apps_script.gs) into WEBHOOK below.
+   Each sign-up (and later its result) goes into an outbox kept on this device and is sent from there,
+   so if the internet drops at the event nothing is lost: it retries every 20s and as soon as the device is back online. */
 const SIGNUP = (() => {
-  const WEBHOOK = '';
+  const WEBHOOK = 'https://script.google.com/macros/s/AKfycbx_UnB5aXBhJNPMWYexXNWEPw4I5WZLsJGZdr7PTYx0q-_jSg3tZSSKKIechX1Qa4Ey/exec';
   const KEY = 'wb_signups';
   const DOMAINS = ['gmail.com', 'walla.co.il', 'hotmail.com', 'yahoo.com', 'outlook.com', 'icloud.com', 'live.com', 'wolt.com'];
   const TLDS = ['.com', '.co.il', '.org.il', '.net', '.ac.il'];
@@ -277,7 +279,24 @@ const SIGNUP = (() => {
 
   function load() { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { return []; } }
   function store(list) { try { localStorage.setItem(KEY, JSON.stringify(list)); return true; } catch (e) { return false; } }
-  function send(rec) { if (!WEBHOOK) return; try { fetch(WEBHOOK, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(rec) }); } catch (e) { } }
+  const OUT = 'wb_outbox';
+  const loadQ = () => { try { return JSON.parse(localStorage.getItem(OUT) || '[]'); } catch (e) { return []; } };
+  const saveQ = q => { try { localStorage.setItem(OUT, JSON.stringify(q)); } catch (e) { } };
+  function send(rec) { if (!WEBHOOK) return; const q = loadQ(); q.push(rec); saveQ(q); flush(); }
+  let flushing = false;
+  async function flush() {   // oldest first, one at a time, so a result never arrives before its sign-up
+    if (!WEBHOOK || flushing || !loadQ().length) return; flushing = true;
+    try {
+      for (let q = loadQ(); q.length; q = loadQ()) {
+        // text/plain + no-cors = a "simple" request, which Apps Script accepts without a CORS preflight.
+        // A network failure rejects (keep it queued); anything that reached Google resolves (drop it).
+        try { await fetch(WEBHOOK, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(q[0]) }); }
+        catch (e) { break; }
+        const now = loadQ(); now.shift(); saveQ(now);   // re-read: new sign-ups may have been queued meanwhile
+      }
+    } finally { flushing = false; }
+  }
+  if (WEBHOOK) { setInterval(flush, 20000); addEventListener('online', flush); setTimeout(flush, 1500); }
 
   /* at most 3 chips: the likeliest completions only */
   function suggestions(v) {
@@ -355,21 +374,21 @@ const SIGNUP = (() => {
     triedEmail = true; if (!validateEmail(true)) { bad = true; first = first || em; }
     if (!ok.checked) { err('eOk', 'Tick this box to join and play'); bad = true; first = first || ok; }
     if (bad) { form.classList.remove('shake'); void form.offsetWidth; form.classList.add('shake'); first && first.focus(); return; }
-    current = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, email, consent: true, joined: new Date().toISOString(), score: '', prize: '' };
+    current = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, email, consent: true, joined: new Date().toISOString(), score: '', gifts: '', prize: '' };
     const list = load(); list.push(current); store(list); send({ type: 'signup', ...current });
     hide(); onDone && onDone(current);
   });
 
   function show(cb) { onDone = cb; current = null; triedEmail = false; clearTimeout(liveT); form.reset(); ['eName', 'eEmail', 'eOk'].forEach(i => err(i, '')); renderChips(); root.hidden = false; setTimeout(() => nm.focus(), 30); }
   function hide() { root.hidden = true; document.activeElement && document.activeElement.blur(); }
-  function result(score, prize) {   // attach the round's result to this player's sign-up
-    if (!current) return; current.score = score; current.prize = prize;
+  function result(score, prize, gifts) {   // attach the round's result to this player's sign-up
+    if (!current) return; current.score = score; current.prize = prize; current.gifts = gifts;
     const list = load(), i = list.findIndex(r => r.id === current.id); if (i >= 0) { list[i] = current; store(list); }
-    send({ type: 'result', id: current.id, email: current.email, score, prize });
+    send({ type: 'result', id: current.id, joined: current.joined, name: current.name, email: current.email, score, gifts, prize });
   }
   function exportCSV() {
     const list = load(), q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-    const csv = '﻿' + ['name,email,consent,joined,score,prize', ...list.map(r => [r.name, r.email, r.consent ? 'yes' : 'no', r.joined, r.score, r.prize].map(q).join(','))].join('\r\n');
+    const csv = '﻿' + ['name,email,consent,joined,gifts reached,prize', ...list.map(r => [r.name, r.email, r.consent ? 'yes' : 'no', r.joined, r.gifts ?? '', r.prize].map(q).join(','))].join('\r\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     a.download = 'wolt-signups-' + new Date().toISOString().slice(0, 10) + '.csv'; document.body.append(a); a.click(); a.remove();
     toast(list.length + ' sign-ups exported');
@@ -597,7 +616,7 @@ const ENDART = (() => {
       } else if (e.e === 'gift') {
         SFX.tick(true); giftAnim[e.n] = -9; banner = { t0: now, n: e.n, popped: false }; burst(giftX[e.n], 57, 18, [PCYAN, CYAN, NAVY], [200, 520], 700, [10, 20], [0.5, 0.9], false);
       } else if (e.e === 'end') {
-        mode = 'end'; tMode = now; banner = null; game.items = []; SFX.end(); SIGNUP.result(game.score, PRIZES[Math.max(0, game.prize)].name); sel = Math.max(0, game.gifts - 1); if (game.gifts) confetti(160);
+        mode = 'end'; tMode = now; banner = null; game.items = []; SFX.end(); SIGNUP.result(game.score, PRIZES[Math.max(0, game.prize)].name, game.gifts); sel = Math.max(0, game.gifts - 1); if (game.gifts) confetti(160);
         if (game.score > best) { best = game.score; newBest = true; try { localStorage.setItem('wb_best', best); } catch (er) { } }
       }
     }
