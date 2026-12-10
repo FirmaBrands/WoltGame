@@ -594,8 +594,11 @@ const ENDART = (() => {
   function confetti(n) { for (let i = 0; i < n; i++) fx.push({ x: Math.random() * W, y: -30 - Math.random() * 200, vx: (Math.random() - 0.5) * 200, vy: 200 + Math.random() * 300, g: 300, t0: now, life: 2.6 + Math.random(), size: 12 + Math.random() * 10, col: BLUES[i % 5], rot: Math.random() * TAU, vr: (Math.random() - 0.5) * 12, shape: 'conf' }); }
 
   /* ---------- game flow (no menu: every visitor drops straight into a countdown) ---------- */
+  let confirmT = -1;   // end screen: time the "did you scan?" popup opened (-1 = closed)
+  const askNext = () => { if (confirmT < 0) { confirmT = now; SFX.click(); } };
+  const closeAsk = () => { confirmT = -1; };
   function startGame() {
-    ensureAudio();
+    ensureAudio(); confirmT = -1;
     game = CORE.create((Math.random() * 1e9) | 0); shownProg = 0; endPopped = false; mode = 'title'; tMode = now; countN = 4; ready = { l: 0, r: 0, done: 0 };
     fx = []; floats = []; banner = null; rushShown = false; lastTick = -1; giftAnim = [0, 0, 0, 0]; newBest = false;
     keys.l = keys.r = false; usingPointer = false; paused = false; SIGNUP.hide();
@@ -632,13 +635,18 @@ const ENDART = (() => {
     if (mode === 'title') { if (!['Escape', 'p', 'P'].includes(e.key)) leaveTitle(); e.preventDefault(); return; }
     if (['ArrowLeft', 'a', 'A', 'ש'].includes(e.key)) { keys.l = true; usingPointer = false; if (mode === 'ready' && !ready.l) { ready.l = now; SFX.tick(false); } }
     if (['ArrowRight', 'd', 'D', 'ג'].includes(e.key)) { keys.r = true; usingPointer = false; if (mode === 'ready' && !ready.r) { ready.r = now; SFX.tick(true); } }
+    if (mode === 'end' && confirmT >= 0) {   // popup open: Enter/Space = yes (after a beat, so a double-press can't skip it), Esc/Backspace = back
+      if ((e.key === ' ' || e.key === 'Enter') && now - confirmT > 0.45) startGame();
+      else if (e.key === 'Escape' || e.key === 'Backspace') closeAsk();
+      e.preventDefault(); return;
+    }
     if (e.key === 'Escape') { startGame(); return; }
     if (e.key === 'p' || e.key === 'P' || e.key === 'פ') { togglePause(); return; }
     if (false) {          // pick a prize with the arrows + Enter
       if (e.key === 'ArrowLeft') sel = Math.max(0, sel - 1);
       if (e.key === 'ArrowRight') sel = Math.min(game.gifts - 1, sel + 1);
       if ((e.key === 'Enter' || e.key === ' ') && now - tMode > 1) choose(sel);
-    } else if ((e.key === ' ' || e.key === 'Enter') && mode === 'end' && now - tMode > ET.btn) startGame();
+    } else if ((e.key === ' ' || e.key === 'Enter') && mode === 'end' && now - tMode > ET.btn) askNext();
     if (e.key.startsWith('Arrow') || e.key === ' ') e.preventDefault();
   });
   addEventListener('keyup', e => {
@@ -654,6 +662,7 @@ const ENDART = (() => {
     if (mode === 'form') return;
     const [x, y] = toCanvas(e); const b = hit(x, y);
     if (b) { SFX.click(); b.fn(); return; }
+    if (mode === 'end' && confirmT >= 0) { closeAsk(); return; }
     if (mode === 'play' || mode === 'count') { pointerX = x; usingPointer = true; try { cv.setPointerCapture(e.pointerId); } catch (er) { } }
   });
   cv.addEventListener('pointermove', e => {
@@ -931,7 +940,38 @@ const ENDART = (() => {
     ctx.save(); ctx.scale(DS, DS); ctx.translate(ox, 0);
     endRight(a); endLeft(a);
     ctx.restore();
-    if (a > ET.btn) btns.push({ x: (512.99 + ox) * DS, y: 1497.49 * DS, w: 606.5 * DS, h: 149.76 * DS, fn: startGame, label: 'next' });
+    if (confirmT >= 0) { drawAsk(ox); return; }
+    if (a > ET.btn) btns.push({ x: (512.99 + ox) * DS, y: 1497.49 * DS, w: 606.5 * DS, h: 149.76 * DS, fn: askNext, label: 'next' });
+  }
+  /* "did you scan for your prize?" check before the next player (design units, centred on the screen) */
+  function drawAsk(ox) {
+    const t = now - confirmT, k = t < 0.2 ? 0.3 + 0.8 * ROW_EASE(t / 0.2) : t < 0.4 ? 1.1 - 0.1 * BTN_EASE2((t - 0.2) / 0.2) : 1;   // same pop as the button
+    ctx.fillStyle = 'rgba(22,24,64,.62)'; ctx.fillRect(0, 0, W, H);
+    const CX = 1975.36, CY = 905, CW = 1340, CH = 720, BW = 540, BH = 140, BY = CY + 110;   // over the right card, so the QR on the left stays scannable
+    const yes = { x: CX + 30, y: BY, w: BW, h: BH }, no = { x: CX - 30 - BW, y: BY, w: BW, h: BH };
+    ctx.save(); ctx.scale(DS, DS); ctx.translate(ox, 0);
+    ctx.translate(CX, CY); ctx.scale(k, k); ctx.translate(-CX, -CY);
+    ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 60; ctx.shadowOffsetY = 20;
+    ctx.fillStyle = '#F8F8F8'; rr(CX - CW / 2, CY - CH / 2, CW, CH, 100); ctx.fill(); ctx.restore();
+    // QR reminder icon: a small cyan badge with a QR glyph
+    ctx.fillStyle = CYAN; ctx.beginPath(); ctx.arc(CX, CY - CH / 2, 92, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#F8F8F8'; ctx.lineWidth = 16; ctx.stroke();
+    ctx.fillStyle = NAVY; for (const [qx, qy] of [[-36, -36], [36, -36], [-36, 36]]) { ctx.fillRect(CX + qx - 26, CY - CH / 2 + qy - 26, 52, 52); ctx.fillStyle = CYAN; ctx.fillRect(CX + qx - 15, CY - CH / 2 + qy - 15, 30, 30); ctx.fillStyle = NAVY; ctx.fillRect(CX + qx - 8, CY - CH / 2 + qy - 8, 16, 16); }
+    for (const [qx, qy] of [[22, 22], [48, 22], [22, 48], [48, 48], [35, 35]]) ctx.fillRect(CX + qx - 8, CY - CH / 2 + qy - 8, 16, 16);
+    stx('סרקתם לקבלת המתנה?', CX, CY - 95, 104, 600, NAVY, 'center', 'rtl');
+    stx('אחרי המעבר לשחקן הבא הקוד ייעלם', CX, CY + 5, 62, 500, 'rgba(22,24,64,.72)', 'center', 'rtl');
+    const hy = hoverBtn && hoverBtn.label === 'ask-yes', hn = hoverBtn && hoverBtn.label === 'ask-no';
+    const pill = (b, hov, fill, txt, col) => { const s = hov ? 1.04 : 1, bx = b.x + b.w / 2, by = b.y + b.h / 2;
+      ctx.save(); ctx.translate(bx, by); ctx.scale(s, s); ctx.translate(-bx, -by);
+      ctx.fillStyle = fill; rr(b.x, b.y, b.w, b.h, b.h / 2); ctx.fill();
+      if (fill !== CYAN) { ctx.strokeStyle = CYAN; ctx.lineWidth = 6; rr(b.x + 3, b.y + 3, b.w - 6, b.h - 6, b.h / 2 - 3); ctx.stroke(); }
+      stx(txt, bx, by + 25, 70, 600, col, 'center', 'rtl'); ctx.restore(); };
+    pill(yes, hy, CYAN, 'כן, לשחקן הבא', '#ffffff');
+    pill(no, hn, '#F8F8F8', 'עוד לא', NAVY);
+    ctx.restore();
+    // hit areas in screen units (popup is fully popped after 0.4s; before that clicks still land where it will be)
+    const S = b => ({ x: (b.x + ox) * DS, y: b.y * DS, w: b.w * DS, h: b.h * DS });
+    btns.push({ ...S(yes), fn: () => { if (now - confirmT > 0.25) startGame(); }, label: 'ask-yes' }, { ...S(no), fn: closeAsk, label: 'ask-no' });
   }
   function endRight(a) {
     const u = ROW_EASE(clamp((a - 0.15) / 0.6, 0, 1)); if (u < 0.01) return;
