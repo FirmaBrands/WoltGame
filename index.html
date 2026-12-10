@@ -908,7 +908,7 @@ const ENDART = (() => {
     ctx.fillStyle = hlGrad; rr(x0, y0, w, y1 - y0, r); ctx.fill();
   }
   const ROW_EASE = bezier(0, 0, 0, 1), BTN_EASE2 = bezier(1, 0, 1, 1);   // velocity pop: cubic-bezier(0, 0, 0, 1)
-  const ET = { lidPop: 1.55, qrIn: 2.12, qrDone: 2.84, lidBack: 1.85, btn: 3.2 };   // lid pops and snaps straight back, so it never crosses the rising QR   // timeline (s)
+  const ET = { lidPop: 1.55, qrIn: 1.6, qrDone: 2.35, lidBack: 2.4, btn: 2.7 };   // QR comes out as the lid pops; the lid waits until the QR has settled   // lid pops and snaps straight back, so it never crosses the rising QR   // timeline (s)
   let endPopped = false;
   // SVG text: alphabetic baseline, Omnes Medium (500) / SemiBold (600)
   // the design sets its digits with Omnes' small-caps figures (smcp); OmnesSC is Medium with 0-9 mapped to them
@@ -1064,7 +1064,7 @@ const ENDART = (() => {
     ctx.save(); ctx.translate(0, -hop); ctx.translate(cx, 880); ctx.rotate(shake); ctx.translate(-cx, -880);
     for (const [layer, col, path] of ENDART.GIFT) {
       ctx.save();
-      if (layer === 'lid' && lidOff) { ctx.translate(px + 235 * lidOff, py - 175 * lidOff); ctx.rotate(0.75 * lidOff); ctx.translate(-px, -py); }
+      if (layer === 'lid' && lidOff) { const lo = lidOff, sx = lo >= 0 ? Math.pow(lo, 0.35) : lo; ctx.translate(px + 280 * sx, py - 160 * lo * lo * Math.abs(lo)); ctx.rotate(0.75 * lo); ctx.translate(-px, -py); }
       ctx.fillStyle = col; ctx.fill(path); ctx.restore();
     }
     ctx.restore();
